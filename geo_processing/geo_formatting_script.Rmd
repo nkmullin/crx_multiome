@@ -1,0 +1,172 @@
+---
+title: "geo_formatting chirco crx"
+author: "Nate Mullin"
+date: "2024-03-30"
+output: html_document
+---
+
+
+```{r}
+library(Seurat)
+library(tidyverse)
+library(here)
+
+# load object
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+
+```
+
+
+```{r}
+table(multimodal_object@meta.data[["dataset"]])
+orig_ident_vec <- multimodal_object@meta.data[["dataset"]]
+
+donor <- ifelse(
+  str_detect(orig_ident_vec, "ctrl"), "control",
+  ifelse(
+    str_detect(orig_ident_vec, "18_02"), "T155fs",
+      ifelse(
+        str_detect(orig_ident_vec, "19_01ko"), "K88Q_KO",
+          ifelse(
+            str_detect(orig_ident_vec, "19_01_"), "K88Q", "error"))))
+
+celltype <- as.character(multimodal_object@meta.data[["celltype"]])
+table(donor)
+
+library <- paste(donor, sep = "_")
+table(library)
+
+multimodal_object[["donor"]] <- donor
+multimodal_object[["library"]] <- library
+multimodal_object[["celltype"]] <- celltype
+
+# add umap reduction
+multimodal_object[["atac_umap_dim_1"]] <- multimodal_object@reductions$integrated_umap@cell.embeddings[,1]
+multimodal_object[["atac_umap_dim_2"]]<- multimodal_object@reductions$integrated_umap@cell.embeddings[,2]
+
+multimodal_object[["gex_umap_dim_1"]] <- multimodal_object@reductions$lsi_umap@cell.embeddings[,1]
+multimodal_object[["gex_umap_dim_2"]]<- multimodal_object@reductions$lsi_umap@cell.embeddings[,2]
+
+multimodal_object[["wnn_umap_dim_1"]] <- multimodal_object@reductions$wnn.umap@cell.embeddings[,1]
+multimodal_object[["wnn_umap_dim_2"]]<- multimodal_object@reductions$wnn.umap@cell.embeddings[,2]
+
+multimodal_object@meta.data
+multimodal_object@meta.data[,c(47,70,78:83)]
+
+multimodal_object@meta.data <- multimodal_object@meta.data[,c(47,70,78:83)]
+
+save(multimodal_object, file = here("for_geo_seurat_object_w_embeddings.RData"))
+
+plot(x = multimodal_object$wnn_umap_dim_1, y = multimodal_object$wnn_umap_dim_2)
+
+# load("~/LSS/IVR/nkmullin/experiments/sc-rna-seq/nr2e3_ips_ro_timecourse/geo_formatting/for_geo_gex_retina_seurat_object.RData")
+```
+
+GEO export
+```{r}
+seurat_obj <- multimodal_object
+
+### for each donor, save:
+##### processed data
+##### count data
+
+# with umap coords, metadata for each
+
+donors <- seurat_obj@meta.data[["donor"]] %>% as_factor() %>% levels()
+donors
+
+for(i in 1:length(donors)){
+  
+  Idents(seurat_obj) <- "donors"
+
+  selected <- WhichCells(seurat_obj, idents = donors[i])
+  my_subset <- subset(seurat_obj, cells = selected)
+  
+  meta_data <- my_subset@meta.data %>% 
+    rownames_to_column("barcode") %>% 
+    dplyr::select(c("barcode", "donor", "celltype",
+                    "atac_umap_dim_1", "atac_umap_dim_2",
+                    "gex_umap_dim_1", "gex_umap_dim_2",
+                    "wnn_umap_dim_1", "wnn_umap_dim_2")) %>% 
+    as_tibble()
+  
+  gex_count_data <- my_subset@assays$RNA@counts %>% 
+    as.data.frame() %>% 
+    t() %>% 
+    data.frame() %>% 
+    rownames_to_column("barcode") %>% 
+    as_tibble()
+  
+  gex_normalized_data <- my_subset@assays$RNA@data %>% 
+    as.data.frame() %>% 
+    t() %>% 
+    data.frame() %>% 
+    rownames_to_column("barcode") %>% 
+    as_tibble()
+  
+  macs2_count_data <- my_subset@assays$macs2_peaks@counts %>% 
+    as.data.frame() %>% 
+    t() %>% 
+    data.frame() %>% 
+    rownames_to_column("barcode") %>% 
+    as_tibble()
+  
+  gene_activity_count_data <- my_subset@assays$gene_activity@counts %>% 
+    as.data.frame() %>% 
+    t() %>% 
+    data.frame() %>% 
+    rownames_to_column("barcode") %>% 
+    as_tibble()
+  
+  chromvar_data <- my_subset@assays$chromvar@data %>% 
+    as.data.frame() %>% 
+    t() %>% 
+    data.frame() %>% 
+    rownames_to_column("barcode") %>% 
+    as_tibble()
+  
+  ###
+  
+  gex_count_data %>%
+    left_join(meta_data) %>%
+    dplyr::select(barcode, donor, celltype, 
+                  atac_umap_dim_1, atac_umap_dim_2,
+                  gex_umap_dim_1, gex_umap_dim_2,
+                  wnn_umap_dim_1, wnn_umap_dim_2, everything()) %>%
+    write_csv(file = paste0("results/", donors[i], "_gex_count_data.csv"))
+  
+  gex_normalized_data %>%
+    left_join(meta_data) %>%
+    dplyr::select(barcode, donor, celltype, 
+                  atac_umap_dim_1, atac_umap_dim_2,
+                  gex_umap_dim_1, gex_umap_dim_2,
+                  wnn_umap_dim_1, wnn_umap_dim_2, everything()) %>%
+    write_csv(file = paste0("results/", donors[i], "_gex_normalized_data.csv"))
+  
+  macs2_count_data %>%
+    left_join(meta_data) %>%
+    dplyr::select(barcode, donor, celltype, 
+                  atac_umap_dim_1, atac_umap_dim_2,
+                  gex_umap_dim_1, gex_umap_dim_2,
+                  wnn_umap_dim_1, wnn_umap_dim_2, everything()) %>%
+    write_csv(file = paste0("results/", donors[i], "_macs2_count_data.csv"))
+  
+  gene_activity_count_data %>%
+    left_join(meta_data) %>%
+    dplyr::select(barcode, donor, celltype, 
+                  atac_umap_dim_1, atac_umap_dim_2,
+                  gex_umap_dim_1, gex_umap_dim_2,
+                  wnn_umap_dim_1, wnn_umap_dim_2, everything()) %>%
+    write_csv(file = paste0("results/", donors[i], "_gene_activity_count_data.csv"))
+  
+  chromvar_data %>%
+    left_join(meta_data) %>%
+    dplyr::select(barcode, donor, celltype, 
+                  atac_umap_dim_1, atac_umap_dim_2,
+                  gex_umap_dim_1, gex_umap_dim_2,
+                  wnn_umap_dim_1, wnn_umap_dim_2, everything()) %>%
+    write_csv(file = paste0("results/", donors[i], "_chromvar_data.csv"))
+}
+
+```
+
