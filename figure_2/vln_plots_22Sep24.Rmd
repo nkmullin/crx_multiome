@@ -1,0 +1,68 @@
+```{r}
+DefaultAssay(multimodal_object) <- "RNA"
+
+```
+
+
+#Cones: OPN1SW, OPN1MW, OPN1MW2, OPN1LW, RGS9, PODXL, MPP4, CNGB3, GUCA1A, RDH10, GNAT2, MDM1, CCDC136, CCDC65, SAMD7, PRDX1, GNAT2, GNGT2, TULP1, CTBP2
+ 
+#Rods: RHO, SAG, PRPH2, TULP1, CNGB1, GUCA1C, GNAT1, GNGT1, PDE6B, RP1, RIMS2, GRK1, IMPG1, IMPG2, CTBP2, ELFN1, ROM1, RDS
+
+```{r}
+rod_gene_list_plot <- c("RHO", "SAG", "PRPH2", "TULP1", "CNGB1", "GUCA1C", "GNAT1", "GNGT1", "PDE6B", "RP1", "RIMS2", "GRK1", "IMPG1", "IMPG2", "CTBP2", "ELFN1", "ROM1")
+
+cone_gene_list_plot <- c("OPN1SW", "OPN1MW", "OPN1MW2", "OPN1LW", "RGS9", "PODXL", "MPP4", "CNGB3", "GUCA1A", "RDH10", "GNAT2", "MDM1", "CCDC136", "CCDC65", "SAMD7", "PRDX1", "GNAT2", "GNGT2", "TULP1", "CTBP2")
+
+Idents(multimodal_object) <- "celltype"
+
+pdf(file = "rod_marker_vln.pdf", width = 3, height = 10)
+Stacked_VlnPlot(seurat_object = multimodal_object, idents = "Rod",
+                features = rod_gene_list_plot, x_lab_rotate = TRUE,
+                group.by = "celltype", split.by = "donor")
+dev.off()
+
+pdf(file = "cone_marker_vln.pdf", width = 3, height = 12)
+Stacked_VlnPlot(seurat_object = multimodal_object, idents = "Cone",
+                features = cone_gene_list_plot, x_lab_rotate = TRUE,
+                group.by = "celltype", split.by = "donor")
+dev.off()
+```
+
+
+```{r}
+shortrod_gene_list_plot <- c("SAG", "PRPH2", "TULP1", "CNGB1", "GNAT1", "GNGT1", "PDE6B", "RP1", "RIMS2", "IMPG1", "IMPG2", "CTBP2", "ROM1")
+
+shortcone_gene_list_plot <- c("RGS9", "PODXL", "MPP4", "CNGB3", "RDH10", "GNAT2", "CCDC136",  "SAMD7", "PRDX1", "GNAT2", "GNGT2", "TULP1", "CTBP2")
+
+Idents(multimodal_object) <- "celltype"
+
+pdf(file = "short_rod_marker_vln.pdf", width = 3, height = 8)
+Stacked_VlnPlot(seurat_object = multimodal_object, idents = "Rod",
+                features = shortrod_gene_list_plot, x_lab_rotate = TRUE,
+                group.by = "celltype", split.by = "donor")
+dev.off()
+
+pdf(file = "short_cone_marker_vln.pdf", width = 3, height = 8)
+Stacked_VlnPlot(seurat_object = multimodal_object, idents = "Cone",
+                features = shortcone_gene_list_plot, x_lab_rotate = TRUE,
+                group.by = "celltype", split.by = "donor")
+dev.off()
+
+multimodal_object$donor %>% table()
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

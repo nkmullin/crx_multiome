@@ -1,0 +1,108 @@
+---
+title: "crx_wnn_revised"
+author: "Nate Mullin"
+date: "11/08/2023"
+output: html_document
+---
+
+```{r}
+library(Seurat)
+library(Signac)
+library(tidyverse)
+library(cowplot)
+library(ggpubr)
+library(EnsDb.Hsapiens.v86)
+library(BSgenome.Hsapiens.UCSC.hg38)
+library(ggrepel)
+library(RColorBrewer)
+library(scCustomize)
+library(ggalluvial)
+```
+
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/wnn_manual_annotation/multimodal_object_final_annotation.RData")
+
+Idents(multimodal_object) <- "celltype"
+DefaultAssay(multimodal_object) <- "RNA"
+```
+
+
+```{r}
+okabeito_pal <- c("#000000", "#E69F00", "#56B4E9", "#009E73",
+                  "#0072B2","#D55E00", "#CC79A7","#999999")
+
+pdf(file = "celltype_allsample_umap.pdf", width = 6, height = 5)
+DimPlot_scCustom(seurat_object = multimodal_object, colors_use = okabeito_pal,
+                 reduction = "wnn.umap", group.by = "celltype", 
+                 aspect_ratio = 1, figure_plot = T, raster = T, pt.size = 2)
+dev.off()
+
+pdf(file = "celltype_highlight_pr_umap.pdf", width = 6, height = 5)
+Cluster_Highlight_Plot(seurat_object = multimodal_object, #colors_use = okabeito_pal,
+                       cluster_name = c("Rod", "Cone", "PR_Progentior"),
+                       highlight_color = c("#56B4E9", "#E69F00", "#009E73"),
+                       reduction = "wnn.umap", group.by = "celltype", 
+                       aspect_ratio = 1, figure_plot = T, raster = T, pt.size = 2)
+dev.off()
+```
+
+```{r}
+multimodal_object$donor <- factor(multimodal_object$donor, levels = c("control", "18_02", "19_01", "19_01ko"))
+
+donor_pal <- c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")
+
+pdf(file = "donor_allsample_umap.pdf", width = 6, height = 5)
+DimPlot_scCustom(seurat_object = multimodal_object, colors_use = donor_pal,
+                 reduction = "wnn.umap", group.by = "donor", 
+                 aspect_ratio = 1, figure_plot = T, raster = T, pt.size = 2,
+                 shuffle = T)
+dev.off()
+
+
+pdf(file = "donor_allsample_umap_split.pdf", width = 6, height = 5)
+DimPlot_scCustom(seurat_object = multimodal_object, colors_use = okabeito_pal,
+                 reduction = "wnn.umap", split.by = "donor", 
+                 aspect_ratio = 1, figure_plot = T, raster = T, pt.size = 4,
+                 shuffle = T)
+dev.off()
+```
+
+
+```{r}
+cell_counts <- as.data.frame(table(multimodal_object$celltype, multimodal_object$donor)) %>% 
+  as_tibble() %>% 
+  dplyr::rename(Celltype = Var1) %>% 
+  dplyr::rename(Donor = Var2) 
+
+cell_props <- cell_counts %>%
+              group_by(Donor) %>%
+              mutate(prop = Freq/sum(Freq)*100)
+
+donor_prop_bar <- cell_props %>% ggplot(aes(fill=Celltype, y=prop, x=Donor)) + 
+                      geom_bar(position=position_fill(reverse = TRUE), stat="identity") + 
+                        theme_half_open() + ggtitle(label = "D240 Organoid Composition") +
+                       scale_fill_manual(values = okabeito_pal) + 
+                      xlab("Donor/Line") + ylab("Proportion in Sample")
+
+pdf(file = "sample_prop_barplot.pdf", width = 6, height = 5)
+donor_prop_bar
+dev.off()
+```
+
+
+```{r}
+multimodal_object$celltype <- factor(multimodal_object$celltype, 
+                            levels=c("Glia", "Cone", "Rod", "PR_Progenitor", "Amacrine", "Bipolars", "S_Cone", "Horizontal"))
+(c("Glia", "Cone", "Rod", "PR_Progenitor", "Amacrine", "Bipolars", "S_Cone", "Horizontal"))
+
+pdf("marker_dotplot.pdf", width = 6, height = 3)
+DotPlot_scCustom(seurat_object = multimodal_object, 
+                 features = c("ONECUT2", "OPN1SW", "NETO1", 
+                              "PAX6", "NRL", "NR2E3",
+                              "RCVRN", "PDE6H", "RLBP1"), x_lab_rotate = T, flip_axes = T)
+dev.off()
+
+```
+
+
+

@@ -1,0 +1,72 @@
+---
+title: "qc"
+author: "nate mullin"
+date: "2024-12-28"
+output: html_document
+---
+
+```{r}
+library(Seurat)
+library(Signac)
+library(tidyverse)
+library(ggpubr)
+```
+
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+
+Idents(multimodal_object) <- "celltype"
+DefaultAssay(multimodal_object) <- "RNA"
+```
+
+```{r}
+data <- multimodal_object@meta.data %>% group_by(donor, celltype)
+
+p1 <- ggplot(data %>% summarize(value = median(nCount_RNA)),
+              aes(fill=donor, y=value, x=celltype)) + 
+              geom_bar(position="dodge", stat="identity") + 
+      scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+      ylab("nCount_RNA") + theme_bw()
+
+p2 <- ggplot(data %>% summarize(value = median(nFeature_RNA)),
+              aes(fill=donor, y=value, x=celltype)) + 
+              geom_bar(position="dodge", stat="identity") + 
+      scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+      ylab("nFeature_RNA") + theme_bw()
+
+p3 <- ggplot(data %>% summarize(value = median(mitochondrial_ratio)),
+              aes(fill=donor, y=value, x=celltype)) + 
+              geom_bar(position="dodge", stat="identity") + 
+      scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+      ylab("mitochondrial_ratio") + theme_bw()
+
+p4 <- ggplot(data %>% summarize(value = median(pct_reads_in_peaks)),
+              aes(fill=donor, y=value, x=celltype)) + 
+              geom_bar(position="dodge", stat="identity") + 
+      scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+      ylab("pct_reads_in_peaks") + theme_bw()
+
+p5 <- ggplot(data %>% summarize(value = median(nFeature_macs2_peaks)),
+              aes(fill=donor, y=value, x=celltype)) + 
+              geom_bar(position="dodge", stat="identity") + 
+      scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+      ylab("nFeature_macs2_peaks") + theme_bw()
+
+p6 <- ggplot(data %>% summarize(value = median(nCount_macs2_peaks)),
+              aes(fill=donor, y=value, x=celltype)) + 
+              geom_bar(position="dodge", stat="identity") + 
+      scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+      ylab("nCount_macs2_peaks") + theme_bw()
+
+
+ggarrange(p1, p2, p3, p4, p5, p6, ncol = 2, nrow = 3, common.legend = T, legend = "right", labels = "AUTO")
+
+pdf(file = "qc_by_cluster_donor.pdf", width = 14, height = 8)
+ggarrange(p1, p2, p3, p4, p5, p6, ncol = 2, nrow = 3, common.legend = T, legend = "right", labels = "AUTO")
+dev.off()
+```
+
+```{r}
+sessionInfo()
+```
+

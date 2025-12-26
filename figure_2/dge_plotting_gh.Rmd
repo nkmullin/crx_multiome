@@ -1,0 +1,313 @@
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(Signac)
+library(Seurat)
+library(patchwork)
+library(tidyverse)
+library(EnsDb.Hsapiens.v86)
+library(Matrix)
+library(SummarizedExperiment)
+library(ggpubr)
+library(cowplot)
+library(BiocParallel)
+library(JASPAR2022)
+library(TFBSTools)
+library(ggrepel)
+library(BSgenome.Hsapiens.UCSC.hg38)
+library(patchwork)
+library(scCustomize)
+library(eulerr)
+library(RColorBrewer)
+library(ComplexHeatmap)
+
+
+set.seed(1234)
+```
+
+load data (annotated multiome data without CHROMVAR or MOTIF assay yet.)
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+```
+
+
+```{r}
+Idents(multimodal_object) <- "celltype"
+DefaultAssay(multimodal_object) <- 'RNA'
+```
+
+
+##################################################################
+####################### BIG BIG BIG FC/dPCT PLOTS GEX ########################
+##################################################################
+# create plotter function
+```{r}
+dPctFCPlotter <- function(seurat_object, subset_clusters, donor_1, donor_2) {
+
+  DefaultAssay(multimodal_object) <- 'RNA'
+  Idents(multimodal_object) <- "celltype"
+  
+  deg <- FindMarkers(
+    object = seurat_object, group.by = "donor", subset.ident = subset_clusters,
+    ident.1 = donor_1,
+    ident.2 = donor_2,
+    only.pos = FALSE,
+    latent.vars = 'nCount_RNA', logfc.threshold = 0.5,   min.pct = 0.1)
+  
+  print(paste(length(rownames(deg)), "degs found."))
+
+  sig_deg <- subset(deg, p_val_adj < 0.05)
+
+  up_deg <- rownames(sig_deg[sig_deg$avg_log2FC > 1,])
+  down_deg <- rownames(sig_deg[sig_deg$avg_log2FC < -1,])
+  
+  print(paste(length(up_deg) + length(down_deg), "sig degs found."))
+  
+  sig_deg$delta.pct <- sig_deg$pct.1 - sig_deg$pct.2
+  sig_deg$gene <- rownames(sig_deg)
+  
+  top_up <- top_n(sig_deg, n = 5, wt = avg_log2FC)
+  top_down <- top_n(sig_deg, n = 5, wt = -(avg_log2FC))
+
+  dpct_fc_plot <- ggplot(sig_deg, aes(delta.pct, avg_log2FC, label = gene)) + 
+      geom_point(color = "#bdbdbd", alpha=I(0.1), size = 2) +
+      geom_point(data=subset(sig_deg, avg_log2FC > 1 & p_val_adj < 0.05),
+                 aes(delta.pct,avg_log2FC,label = gene), color = "#fbb4ae", size = 2, alpha=I(1)) + 
+      geom_point(data=subset(sig_deg, avg_log2FC < -1 & p_val_adj < 0.05),
+                 aes(delta.pct,avg_log2FC,label = gene), color  = "#b3cde3", size = 2, alpha=I(1)) + 
+      labs(x = "∆ % Expressing", y = "Log2 Fold Change") +
+    theme_bw() + 
+    geom_text_repel(size = 4, data = top_up, box.padding = 0.5, label.padding = 0.5,
+                     max.overlaps = Inf, min.segment.length = 0)+
+    geom_text_repel(size = 4, data = top_down,  box.padding = 0.5, label.padding = 0.5,
+                     max.overlaps = Inf, min.segment.length = 0)+
+      theme(plot.title = element_text(hjust = 0.5, size = 18),
+            axis.text.x =  element_text(hjust = 0.5, size = 18),
+            axis.text.y =  element_text(hjust = 0.5, size = 18),
+            axis.title.x =  element_text(hjust = 0.5, size = 18),
+            axis.title.y =  element_text(hjust = 0.5, size = 18))
+  
+  return(list(dpct_fc_plot, sig_deg, paste(length(up_deg) + length(down_deg), "sig DEGs.")))
+
+}
+
+
+```
+
+## PR Plots, Diff
+```{r}
+output1 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod"), donor_1 = "18_02", donor_2 = "control")
+
+tiff(filename = "BIG_rod_1802_ctl_lab.tiff", width = 4, height = 4, units = "in", res = 600)
+output1[[1]] + xlim(-1.5,1.5) + ylim(-15,15)
+dev.off()
+
+
+output2 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod"), donor_1 = "19_01", donor_2 = "control")
+
+tiff(filename = "BIG_rod_1901_ctl_lab.tiff", width = 4, height = 4, units = "in", res = 300)
+output2[[1]] + xlim(-1.5,1.5) + ylim(-15,15)
+dev.off()
+
+output3 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Cone"), donor_1 = "18_02", donor_2 = "control")
+
+tiff(filename = "BIG_cone_1802_ctl_lab.tiff", width = 4, height = 4, units = "in", res = 300)
+output3[[1]] + xlim(-1.5,1.5) + ylim(-15,15)
+dev.off()
+
+output4 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Cone"), donor_1 = "19_01", donor_2 = "control")
+
+tiff(filename = "BIG_cone_1901_ctl_lab.tiff", width = 4, height = 4, units = "in", res = 300)
+output4[[1]] + xlim(-1.5,1.5) + ylim(-15,15)
+dev.off()
+
+output5 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod"), donor_1 = "19_01ko", donor_2 = "control")
+
+tiff(filename = "BIG_rod_1901ko_ctl_lab.tiff", width = 4, height = 4, units = "in", res = 300)
+output5[[1]] + xlim(-1.5,1.5) + ylim(-15,15)
+dev.off()
+
+
+output6 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Cone"), donor_1 = "19_01ko", donor_2 = "control")
+
+tiff(filename = "BIG_cone_1901ko_ctl_lab.tiff", width = 4, height = 4, units = "in", res = 300)
+output6[[1]] + xlim(-1.5,1.5) + ylim(-15,15)
+dev.off()
+```
+
+### COMPARE DEGS ###
+```{r}
+rod_1802_ctl_raw <- output1[[2]]
+rod_1802_ctl <- output1[[2]] %>% subset(abs(avg_log2FC) > 1)
+rod_1901_ctl <- output2[[2]] %>% subset(abs(avg_log2FC) > 1)
+
+plot(rod_1901_ctl$avg_log2FC, -log(rod_1901_ctl$p_val_adj))
+
+cone_1802_ctl <- output3[[2]] %>% subset(abs(avg_log2FC) > 1)
+cone_1901_ctl <- output4[[2]] %>% subset(abs(avg_log2FC) > 1)
+
+rod_1901ko_ctl <- output5[[2]] %>% subset(abs(avg_log2FC) > 1)
+cone_1901ko_ctl <- output6[[2]] %>% subset(abs(avg_log2FC) > 1)
+
+common_rod_1802_1901 <- subset(rod_1802_ctl, gene %in% rod_1901_ctl$gene)
+rod_1802_ctl %>% dim
+rod_1901_ctl %>% dim
+common_rod_1802_1901 %>% dim
+
+common_rod_1802_1901ko <- subset(rod_1802_ctl, gene %in% rod_1901ko_ctl$gene)
+rod_1802_ctl %>% dim
+rod_1901ko_ctl %>% dim
+common_rod_1802_1901ko %>% dim
+
+common_rod_1901_1901ko <- subset(rod_1901_ctl, gene %in% rod_1901ko_ctl$gene)
+rod_1901_ctl %>% dim
+rod_1901ko_ctl %>% dim
+common_rod_1901_1901ko %>% dim
+
+common_rod_ALL_1802_1901_1901ko <- subset(common_rod_1901_1901ko, gene %in% rod_1802_ctl$gene)
+rod_1901_ctl %>% dim
+rod_1901ko_ctl %>% dim
+common_rod_ALL_1802_1901_1901ko %>% dim
+
+
+rod_1901vsCtl_1909kovsCtl <-  left_join(common_rod_1901_1901ko, rod_1901ko_ctl, by = "gene", 
+                                            suffix = c("_1901vsctl", "_1901kovsctl"))
+
+
+plot(rod_1901vsCtl_1909kovsCtl$avg_log2FC_1901vsctl, rod_1901vsCtl_1909kovsCtl$avg_log2FC_1901kovsctl)
+
+rod_1802_ctl %>% dim
+rod_1901_ctl %>% dim
+rod_1901ko_ctl %>% dim
+common_rod_1802_1901 %>% dim
+common_rod_1802_1901ko %>% dim
+common_rod_1901_1901ko %>% dim
+rod_1901ko_ctl %>% dim
+common_rod_ALL_1802_1901_1901ko %>% dim
+```
+
+
+## CONE ##
+```{r}
+common_cone_1802_1901 <- subset(cone_1802_ctl, gene %in% cone_1901_ctl$gene)
+
+
+common_cone_1802_1901ko <- subset(cone_1802_ctl, gene %in% cone_1901ko_ctl$gene)
+
+common_cone_1901_1901ko <- subset(cone_1901_ctl, gene %in% cone_1901ko_ctl$gene)
+
+
+common_cone_ALL_1802_1901_1901ko <- subset(common_cone_1901_1901ko, gene %in% cone_1802_ctl$gene)
+
+cone_list <- c(
+cone_1802_ctl %>% nrow,
+cone_1901_ctl %>% nrow,
+cone_1901ko_ctl %>% nrow,
+common_cone_1802_1901 %>% nrow,
+common_cone_1802_1901ko %>% nrow,
+common_cone_1901_1901ko %>% nrow,
+common_cone_ALL_1802_1901_1901ko %>% nrow) %>% data_frame()
+colnames(cone_list) <- "gene_number"
+
+cone_list$comparison <- c(
+"1802_ctl",
+"1901_ctl",
+"1901ko_ctl",
+"1802_1901",
+"1802_1901ko",
+"1901_1901ko",
+"ALL_1802_1901_1901ko")
+
+
+cone_list
+cone_list <- cone_list %>% arrange(-gene_number)
+
+pdf(file = "cone_bar_venn.pdf", width = 3, height = 2)
+ggplot(data = cone_list, aes(x = reorder(comparison, -gene_number), y = gene_number)) + 
+  geom_bar(stat="identity") + theme_bw()
+dev.off()
+cone_list
+
+nums <- c(731, 503, 162, 213,
+           171, 76, 195)
+comps <- c("1901", "1802", "1901ko", "1802&1901",
+           "1802&1901ko", "1901&1901ko", "1802&1901&1901ko")
+
+y <- setNames(nums, comps)
+fit1 <- euler(y)
+dotchart(resid(fit1))
+error_plot(fit1)
+plot(fit1, quantities = TRUE)
+
+pdf(file = "cone_euler.pdf", width = 3, height = 3)
+plot(fit1, quantities = TRUE,
+     fill = c("#d95f02", "#7570b3","#1b9e77"), alpha = 0.25)
+dev.off()
+
+```
+
+
+```{r}
+rod_list <- c(
+rod_1802_ctl %>% nrow,
+rod_1901_ctl %>% nrow,
+rod_1901ko_ctl %>% nrow,
+common_rod_1802_1901 %>% nrow,
+common_rod_1802_1901ko %>% nrow,
+common_rod_1901_1901ko %>% nrow,
+common_rod_ALL_1802_1901_1901ko %>% nrow) %>% data_frame()
+colnames(rod_list) <- "gene_number"
+
+rod_list$comparison <- c(
+"1802_ctl",
+"1901_ctl",
+"1901ko_ctl",
+"1802_1901",
+"1802_1901ko",
+"1901_1901ko",
+"ALL_1802_1901_1901ko")
+
+pdf(file = "rod_bar_venn.pdf", width = 3, height = 2)
+ggplot(data = rod_list, aes(x = reorder(comparison, -gene_number), y = gene_number)) + 
+  geom_bar(stat="identity") + theme_bw()
+dev.off()
+
+
+nums_rod <- c(627, 483, 69, 318,
+           54, 36, 119)
+comps_rod <- c("1901", "1802", "1901ko", "1802&1901",
+           "1802&1901ko", "1901&1901ko", "1802&1901&1901ko")
+
+y <- setNames(nums_rod, comps_rod)
+fit1 <- euler(y)
+dotchart(resid(fit1))
+error_plot(fit1)
+
+pdf(file = "rod_euler.pdf", width = 3, height = 3)
+plot(fit1, quantities = TRUE,
+     fill = c("#d95f02", "#7570b3","#1b9e77"), alpha = 0.25)
+dev.off()
+
+
+### ATAC NUMBERS
+nums_rod <- c(544, 353, 56, 109,
+           55, 11, 39)
+comps_rod <- c("1901", "1802", "1901ko", "1802&1901",
+           "1802&1901ko", "1901&1901ko", "1802&1901&1901ko")
+
+y <- setNames(nums_rod, comps_rod)
+fit1 <- euler(y)
+dotchart(resid(fit1))
+error_plot(fit1)
+
+pdf(file = "atac_peaks_euler.pdf", width = 3, height = 3)
+plot(fit1, quantities = TRUE,
+     fill = c("#d95f02", "#7570b3","#1b9e77"), alpha = 0.25)
+dev.off()
+```
+
+
+```{r}
+sessionInfo()
+```
+
+

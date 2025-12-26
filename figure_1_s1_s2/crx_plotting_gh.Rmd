@@ -1,0 +1,40 @@
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(Signac)
+library(Seurat)
+library(patchwork)
+library(tidyverse)
+library(ggpubr)
+library(scCustomize)
+```
+
+load data (annotated multiome data without CHROMVAR or MOTIF assay yet.)
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+```
+
+```{r}
+Idents(multimodal_object) <- "donor"
+DefaultAssay(multimodal_object) <- 'RNA'
+```
+
+```{r}
+data <- FetchData(object = multimodal_object, vars = c("CRX", "donor", "celltype"), layer = "data")
+
+sub_data <- subset(data, celltype %in% c("Rod", "Cone"))
+
+pdf(file = "crx_boxplot_data_donor.pdf", width = 6, height = 3)
+ggplot(sub_data, aes(x = celltype, y = CRX, fill = donor)) + 
+  geom_boxplot() + theme_bw() + 
+  scale_fill_manual(values = c("#CC79A7", "#7570b3", "#d95f02", "#1b9e77")) + 
+  geom_text(stat = "summary", fun = "median", vjust = -0.5,
+            position = position_dodge2(width = 0.8),
+            aes(label = round(after_stat(y), digits = 2)))
+dev.off()
+```
+
+
+```{r}
+sessionInfo()
+```
+
