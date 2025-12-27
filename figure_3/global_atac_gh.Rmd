@@ -1,0 +1,300 @@
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(Signac)
+library(Seurat)
+library(patchwork)
+library(tidyverse)
+library(EnsDb.Hsapiens.v86)
+library(Matrix)
+library(SummarizedExperiment)
+library(ggpubr)
+library(cowplot)
+library(BiocParallel)
+library(JASPAR2022)
+library(TFBSTools)
+library(ggrepel)
+library(BSgenome.Hsapiens.UCSC.hg38)
+library(patchwork)
+library(scCustomize)
+
+library(ComplexHeatmap)
+
+
+set.seed(1234)
+```
+
+load data
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+```
+
+```{r}
+Idents(multimodal_object) <- "celltype"
+DefaultAssay(multimodal_object) <- 'macs2_peaks'
+```
+
+##########################################################################
+####################### FC/dPCT PLOTS MACS2 PEAKS ########################
+##########################################################################
+# create plotter function
+```{r}
+dPctFCPlotter <- function(seurat_object, subset_clusters, donor_1, donor_2) {
+
+  DefaultAssay(multimodal_object) <- 'macs2_peaks'
+  Idents(multimodal_object) <- "celltype"
+  
+  da_peaks <- FindMarkers(
+    object = seurat_object, group.by = "donor", subset.ident = subset_clusters,
+    ident.1 = donor_1,
+    ident.2 = donor_2,
+    only.pos = FALSE,
+    test.use = 'LR',
+    latent.vars = 'nCount_macs2_peaks', logfc.threshold = 0.5,   min.pct = 0.1)
+  
+  print(paste(length(rownames(da_peaks)), "da peaks found."))
+
+  sig_da_peaks <- subset(da_peaks, p_val_adj < 0.05)
+
+  up_da_peaks <- rownames(sig_da_peaks[sig_da_peaks$avg_log2FC > 1,])
+  down_da_peaks <- rownames(sig_da_peaks[sig_da_peaks$avg_log2FC < -1,])
+  
+  print(paste(length(up_da_peaks) + length(down_da_peaks), "sig da peaks found."))
+  
+  da_peaks$delta.pct <- da_peaks$pct.1 - da_peaks$pct.2
+  da_peaks$peak <- rownames(da_peaks)
+
+  dpct_fc_plot <- ggplot(da_peaks, aes(delta.pct, avg_log2FC)) + 
+      geom_point(color = "#bdbdbd", alpha=I(0.1)) +
+      geom_point(data=subset(da_peaks, avg_log2FC > 1 & p_val_adj < 0.05 & !(peak %in% dar_both_mut)),
+                 aes(delta.pct,avg_log2FC,label = peak), color = "#b2182b",alpha=I(.5)) + 
+      geom_point(data=subset(da_peaks, avg_log2FC < -1 & p_val_adj < 0.05 & !(peak %in% dar_both_mut)),
+                 aes(delta.pct,avg_log2FC,label = peak), color  = "#2166ac",alpha=I(.5)) + 
+      geom_point(data=subset(da_peaks, peak %in% dar_both_mut),
+                 aes(delta.pct,avg_log2FC,label = peak), color  = "#ffff33",alpha=I(.5)) + 
+      labs(x = "∆ Percent Accessibe", y = "Log2 Fold Change Accessibility", 
+           title = paste(donor_1, "vs.", donor_2, "in", 
+                         paste(subset_clusters, collapse = ", "), "-", 
+                         paste(length(up_da_peaks) + length(down_da_peaks), "sig da peaks."))) +
+      theme(plot.title = element_text(hjust = 0.5)) + theme_bw() 
+  
+  return(dpct_fc_plot)
+
+}
+```
+
+#### getting DA arrays ##
+```{r}
+sig_da_output <- function(seurat_object, subset_clusters, donor_1, donor_2) {
+ DefaultAssay(multimodal_object) <- 'macs2_peaks'
+  Idents(multimodal_object) <- "celltype"
+  
+  da_peaks <- FindMarkers(
+    object = seurat_object, group.by = "donor", subset.ident = subset_clusters,
+    ident.1 = donor_1,
+    ident.2 = donor_2,
+    only.pos = FALSE,
+    test.use = 'LR',
+    latent.vars = 'nCount_macs2_peaks', logfc.threshold = 0.5,   min.pct = 0.1)
+  
+  print(paste(length(rownames(da_peaks)), "da peaks found."))
+
+  sig_da_peaks <- subset(da_peaks, p_val_adj < 0.05)
+
+  return(sig_da_peaks[abs(sig_da_peaks$avg_log2FC) > 1,])
+}
+
+Idents(multimodal_object) <- "celltype"
+DefaultAssay(multimodal_object) <- 'macs2_peaks'
+
+bp_1802_ctl_dar <- sig_da_output(seurat_object = multimodal_object, subset_clusters = c("Bipolars"), donor_1 = "18_02", donor_2 = "control")
+
+bp_1901_ctl_dar <- sig_da_output(seurat_object = multimodal_object, subset_clusters = c("Bipolars"), donor_1 = "19_01", donor_2 = "control")
+
+bp_1901ko_ctl_dar <- sig_da_output(seurat_object = multimodal_object, subset_clusters = c("Bipolars"), donor_1 = "19_01ko", donor_2 = "control")
+```
+
+```{r}
+pr_1802_ctl_dar <- sig_da_output(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "18_02", donor_2 = "control")
+
+pr_1901_ctl_dar <- sig_da_output(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01", donor_2 = "control")
+
+pr_1901ko_ctl_dar <- sig_da_output(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01ko", donor_2 = "control")
+
+dar_both_mut <- intersect(pr_1802_ctl_dar$region, pr_1901_ctl_dar$region)
+```
+
+## PR Plots, Diff axes
+```{r}
+plot1 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "18_02", donor_2 = "control")
+
+plot1
+
+tiff(filename = "18_02vscontrol_prc_dar_yellow.tiff", width = 4, height = 4, res = 600, units = "in")
+plot1
+dev.off()
+
+plot2 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01", donor_2 = "control")
+
+tiff(filename = "19_01vscontrol_prc_dar_yellow.tiff", width = 4, height = 4, res = 600, units = "in")
+plot2
+dev.off()
+
+plot3 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "18_02", donor_2 = "19_01")
+
+tiff(filename = "18_02vs19_01_prc_dar.tiff", width = 5, height = 5, res = 300, units = "in")
+plot3
+dev.off()
+
+plot4 <- dPctFCPlotter(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01ko", donor_2 = "control")
+
+tiff(filename = "19_01kovscontrol_prc_dar.tiff", width = 5, height = 5, res = 300, units = "in")
+plot4
+dev.off()
+```
+
+## just get number of peaks across all comparisons
+```{r}
+sig_da_number <- function(seurat_object, subset_clusters, donor_1, donor_2) {
+  tryCatch(
+        #try to do this
+        {
+          DefaultAssay(multimodal_object) <- 'macs2_peaks'
+          Idents(multimodal_object) <- "celltype"
+          
+          da_peaks <- FindMarkers(
+            object = seurat_object, group.by = "donor", subset.ident = subset_clusters,
+            ident.1 = donor_1,
+            ident.2 = donor_2,
+            only.pos = FALSE,
+            test.use = 'LR',
+            latent.vars = 'nCount_macs2_peaks', logfc.threshold = 0.5,   min.pct = 0.1)
+          
+          sig_da_peaks <- subset(da_peaks, p_val_adj < 0.05)
+
+          up_da_peaks <- rownames(sig_da_peaks[sig_da_peaks$avg_log2FC > 1,])
+          down_da_peaks <- rownames(sig_da_peaks[sig_da_peaks$avg_log2FC < -1,])
+          
+          return(length(up_da_peaks) + length(down_da_peaks))},
+        
+        #if an error occurs, tell me the error
+        error=function(e) {
+            message('An Error Occurred')
+            print(e)
+            return(NA)
+        }
+    )
+}
+  
+```
+
+
+```{r}
+x <- list(seurat_object = multimodal_object, 
+          subset_clusters = c("Rod", "Cone"), 
+          donor_1 = "18_02", donor_2 = "control")
+
+
+#### 1802 vs ctl
+alltypes_1802_ctl <- lapply(levels(multimodal_object$celltype), sig_da_number,seurat_object = multimodal_object, donor_1 = "18_02", donor_2 = "control") 
+
+alltypes_1802_ctl_df <- alltypes_1802_ctl %>% as.data.frame()
+colnames(alltypes_1802_ctl_df) <- levels(multimodal_object$celltype)
+alltypes_1802_ctl_df <- alltypes_1802_ctl_df %>% t()
+colnames(alltypes_1802_ctl_df) <- "1802_vs_control"
+
+alltypes_1802_ctl_df
+
+#### 1901 vs ctl
+alltypes_1901_ctl <- lapply(levels(multimodal_object$celltype), sig_da_number,seurat_object = multimodal_object, donor_1 = "19_01", donor_2 = "control") 
+
+alltypes_1901_ctl_df <- alltypes_1901_ctl %>% as.data.frame()
+colnames(alltypes_1901_ctl_df) <- levels(multimodal_object$celltype)
+alltypes_1901_ctl_df <- alltypes_1901_ctl_df %>% t()
+colnames(alltypes_1901_ctl_df) <- "1901_vs_control"
+
+alltypes_1901_ctl_df
+
+#### 1901ko vs ctl
+alltypes_1901ko_ctl <- lapply(levels(multimodal_object$celltype), sig_da_number,seurat_object = multimodal_object, donor_1 = "19_01ko", donor_2 = "control") 
+
+alltypes_1901ko_ctl_df <- alltypes_1901ko_ctl %>% as.data.frame()
+colnames(alltypes_1901ko_ctl_df) <- levels(multimodal_object$celltype)
+alltypes_1901ko_ctl_df <- alltypes_1901ko_ctl_df %>% t()
+colnames(alltypes_1901ko_ctl_df) <- "1901ko_vs_control"
+
+alltypes_1901ko_ctl_df
+
+alltypes_1802_ctl_arr <- alltypes_1802_ctl_df %>% as.array()
+alltypes_1901_ctl_arr <- alltypes_1901_ctl_df %>% as.array()
+alltypes_1901ko_ctl_arr <- alltypes_1901ko_ctl_df %>% as.array()
+
+alltypes_1802_ctl_arr %>% as.tibble()
+
+combo <- cbind(alltypes_1802_ctl_arr,
+alltypes_1901_ctl_arr,
+alltypes_1901ko_ctl_arr)
+```
+
+
+
+```{r}
+combo_tibble <- combo %>% as.data.frame()
+combo_tibble$celltype <- rownames(combo_tibble)
+
+combo_tibble_long <- combo_tibble %>% pivot_longer(cols = c("1802_vs_control", "1901_vs_control", "1901ko_vs_control"))
+
+combo_tibble_long
+
+ggplot(combo_tibble_long, aes(fill=name, y=value, x=celltype)) + 
+    geom_bar(position="dodge", stat="identity")
+
+plot_no_glia <- ggplot(subset(combo_tibble_long, celltype != "Glia"), aes(fill=name, y=value, x=celltype)) + 
+    geom_bar(position="dodge", stat="identity") + 
+  scale_fill_manual(values = c("#7570b3", "#d95f02", "#1b9e77")) + ylab("Differentially Accessible Peaks") + 
+  theme_bw()  + NoLegend()
+
+plot_only_glia <- ggplot(subset(combo_tibble_long, celltype == "Glia"), aes(fill=name, y=value, x=celltype)) + 
+    geom_bar(position="dodge", stat="identity") + 
+  scale_fill_manual(values = c("#7570b3", "#d95f02", "#1b9e77")) + ylab("Differentially Accessible Peaks") +
+  theme_bw()  + NoLegend()
+
+pdf(file = "plot_no_glia.pdf", width = 5, height = 2)
+plot_no_glia
+dev.off()
+
+pdf(file = "plot_only_glia.pdf", width = 2, height = 2)
+plot_only_glia
+dev.off()
+```
+
+
+```{r}
+pr_1802_ctl_dar$region <- rownames(pr_1802_ctl_dar)
+pr_1901_ctl_dar$region <- rownames(pr_1901_ctl_dar)
+
+dar_both_mut <- intersect(pr_1802_ctl_dar$region, pr_1901_ctl_dar$region)
+
+filt_pr_1802_ctl_dar <- subset(pr_1802_ctl_dar, region %in% dar_both_mut)
+filt_pr_1901_ctl_dar <- subset(pr_1901_ctl_dar, region %in% dar_both_mut)
+
+y <- left_join(filt_pr_1802_ctl_dar, filt_pr_1901_ctl_dar, by = join_by("region"))
+
+ClosestFeature(object = multimodal_object@assays$macs2_peaks, regions = y$region)
+
+y_gene_close <- left_join(y, ClosestFeature(object = multimodal_object@assays$macs2_peaks, regions = y$region), 
+              by = join_by(region == query_region))
+
+plot(y$avg_log2FC.x, y$avg_log2FC.y)
+
+p3 <- ggplot(y, aes(avg_log2FC.x, avg_log2FC.y)) +
+  geom_point() + theme_bw()
+
+tiff(filename = "fc_corr_dar.tiff", width = 4, height = 4, res = 600, units = "in")
+p3
+dev.off()
+```
+
+```{r}
+sessionInfo()
+```
+
