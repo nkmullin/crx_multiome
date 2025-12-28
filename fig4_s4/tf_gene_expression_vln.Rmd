@@ -1,0 +1,26 @@
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(Signac)
+library(Seurat)
+library(patchwork)
+library(tidyverse)
+library(scCustomize)
+
+```
+
+
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+
+Idents(multimodal_object) <- "celltype"
+DefaultAssay(multimodal_object) <- 'RNA'
+```
+
+```{r}
+pdf(file = "tf_gene_expression.pdf", width = 12, height = 3)
+VlnPlot_scCustom(seurat_object = subset(multimodal_object, celltype %in% c("Rod", "Cone", "Bipolars")), features = c("CRX", "OTX2", "VSX2", "ARX", "RAX"),group.by = "celltype", split.by = "donor", 
+                 pt.size = 0, num_columns = 5)
+dev.off()
+```
+

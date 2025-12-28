@@ -1,0 +1,319 @@
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(Signac)
+library(Seurat)
+library(patchwork)
+library(tidyverse)
+library(EnsDb.Hsapiens.v86)
+library(Matrix)
+library(SummarizedExperiment)
+library(ggpubr)
+library(cowplot)
+library(BiocParallel)
+library(JASPAR2022)
+library(TFBSTools)
+library(ggrepel)
+library(BSgenome.Hsapiens.UCSC.hg38)
+library(patchwork)
+library(scCustomize)
+library(ggseqlogo)
+set.seed(1234)
+```
+
+
+```{r}
+# load in appropriate object...
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+```
+
+### NEW MOTIF ENRICHMENT FUNCTION ###
+  This sets min.pct for DA peak discovery at 0.05.
+```{r}
+GetEnrichedMotifs <- function(seurat_object, subset_clusters, donor_1, donor_2) {
+  
+  DefaultAssay(seurat_object) <- 'macs2_peaks'
+  Idents(seurat_object) <- "celltype"
+  
+  da_peaks <- FindMarkers(
+    object = seurat_object, group.by = "donor", subset.ident = subset_clusters,
+    ident.1 = donor_1,
+    ident.2 = donor_2,
+    only.pos = FALSE,
+    test.use = 'LR', 
+    min.pct = 0.05, logfc.threshold = 1.0, 
+    latent.vars = 'nCount_macs2_peaks')
+  
+    print(paste(length(rownames(da_peaks)), "da peaks found (prior to significance filtering)."))
+
+  sig_da_peaks <- subset(da_peaks, p_val_adj < 0.05)
+
+  up_da_peaks <- rownames(sig_da_peaks[sig_da_peaks$avg_log2FC > 1,])
+  down_da_peaks <- rownames(sig_da_peaks[sig_da_peaks$avg_log2FC < -1,])
+  
+    print(paste(length(up_da_peaks), "significant UP da peaks found."))
+    print(paste(length(down_da_peaks), "significant DOWN da peaks found."))
+
+
+  # match the overall GC content in the peak set
+  open.peaks <- AccessiblePeaks(seurat_object, idents = subset_clusters)
+  meta.feature <- SeuratObject::GetAssayData(seurat_object, assay = "macs2_peaks", layer = "meta.features")
+
+  up.peaks.matched <- MatchRegionStats(
+  meta.feature = meta.feature[open.peaks, ],
+  query.feature = meta.feature[up_da_peaks, ],
+  n = 50000
+  )
+  
+  down.peaks.matched <- MatchRegionStats(
+  meta.feature = meta.feature[open.peaks, ],
+  query.feature = meta.feature[down_da_peaks, ],
+  n = 50000
+  )
+
+  up.enriched.motifs <- FindMotifs(seurat_object, features = up_da_peaks, background = up.peaks.matched)
+  down.enriched.motifs <- FindMotifs(seurat_object, features = down_da_peaks, background = down.peaks.matched)
+
+  return(list(up.enriched.motifs,down.enriched.motifs,donor_1,donor_2,subset_clusters))
+}
+
+```
+
+### MOTIF PLOTTING FUNCTION ###
+```{r}
+EnrichedMotifPlotter <- function(enriched_motif_df, tf_list) {
+  
+  tf_subset_up <- dplyr::filter(enriched_motif_df[[1]], motif.name %in% tf_list)
+  tf_subset_down <- dplyr::filter(enriched_motif_df[[2]], motif.name %in% tf_list)
+
+
+  enriched_motif_plot_up <- ggplot(data=tf_subset_up, aes(x=fold.enrichment, y=-log10(p.adjust), label=motif.name)) + theme_bw()+
+          geom_hline(yintercept=-log10(0.05),linetype="dashed", color = "red") + geom_vline(xintercept=1,linetype="dashed", color = "red") +
+          geom_point(data=tf_subset_up, aes(x=fold.enrichment,y=-log10(p.adjust))) + 
+          geom_label_repel(data = tf_subset_up, box.padding = 0.5, max.overlaps = 10, fill = "white") + 
+          scale_x_continuous(limits = c(0,NA)) + 
+          scale_y_continuous(limits = c(0, NA)) +
+          labs(x = "Fold Enrichment over Background", y="-log10(Adj. P Value)", title = paste("OPEN peaks in", enriched_motif_df[[3]], "vs.", enriched_motif_df[[4]], "in", paste(enriched_motif_df[[5]], collapse = ", ")))
+  
+    enriched_motif_plot_down <- ggplot(data=tf_subset_down, aes(x=fold.enrichment, y=-log10(p.adjust), label=motif.name)) + theme_bw()+
+          geom_hline(yintercept=-log10(0.05),linetype="dashed", color = "red") + geom_vline(xintercept=1,linetype="dashed", color = "red") +
+          geom_point(data=tf_subset_down, aes(x=fold.enrichment,y=-log10(p.adjust))) + 
+          geom_label_repel(data = tf_subset_down, box.padding = 0.5, max.overlaps = 10, fill = "white") + 
+          scale_x_continuous(limits = c(0,NA)) + 
+          scale_y_continuous(limits = c(0, NA)) +
+          labs(x = "Fold Enrichment over Background", y="-log10(Adj. P Value)", title = paste("CLOSED peaks in", enriched_motif_df[[3]], "vs.", enriched_motif_df[[4]], "in", paste(enriched_motif_df[[5]], collapse = ", ")))
+    
+    ggarrange(enriched_motif_plot_up, enriched_motif_plot_down)
+}
+```
+
+
+```{r}
+# run for PR cluster comparisons
+pr_motifs_18_02_control <- GetEnrichedMotifs(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "18_02", donor_2 = "control")
+pr_motifs_19_01_control <- GetEnrichedMotifs(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01", donor_2 = "control")
+pr_motifs_19_01_19_01KO <- GetEnrichedMotifs(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01", donor_2 = "19_01ko")
+pr_motifs_19_01KO_control <- GetEnrichedMotifs(seurat_object = multimodal_object, subset_clusters = c("Rod", "Cone"), donor_1 = "19_01ko", donor_2 = "control")
+```
+
+# plotting 1802 and 1901 on same plot
+```{r}
+### UP ###
+up_1802_df <- pr_motifs_18_02_control[[1]] %>% mutate(sample = "T155fs (18_02)")
+up_1901_df <- pr_motifs_19_01_control[[1]] %>% mutate(sample = "K88Q (19_01)")
+up_1901ko_df <- pr_motifs_19_01KO_control[[1]] %>% mutate(sample = "K88Q CRISPR KO (19_01ko)")
+up_join_df <- bind_rows(list(up_1802_df, up_1901_df, up_1901ko_df))
+
+### DOWN ###
+down_1802_df <- pr_motifs_18_02_control[[2]] %>% mutate(sample = "T155fs (18_02)")
+down_1901_df <- pr_motifs_19_01_control[[2]] %>% mutate(sample = "K88Q (19_01)")
+down_1901ko_df <- pr_motifs_19_01KO_control[[2]] %>% mutate(sample = "K88Q CRISPR KO (19_01ko)")
+down_join_df <- bind_rows(list(down_1802_df, down_1901_df, down_1901ko_df))
+
+tf_subset_up <- dplyr::filter(up_join_df, motif.name %in% c("Crx", "OTX2", "RAX", "VSX2", "Arx"))
+tf_subset_down <- dplyr::filter(down_join_df, motif.name %in% c("Crx", "OTX2", "RAX", "VSX2", "Arx"))
+
+
+enriched_motif_plot_up<- ggplot(data=up_join_df, 
+                                 aes(x=fold.enrichment, 
+                                     y=-log10(p.adjust), 
+                                     label=motif.name, color = sample)) +
+  theme_bw() +
+  geom_point(aes(color = sample), alpha = 0.1) + 
+  geom_point(data=tf_subset_up, aes(x=fold.enrichment,y=-log10(p.adjust))) + 
+  geom_hline(yintercept=-log10(0.05),linetype="dashed", color = "black") + 
+  geom_vline(xintercept=1,linetype="dashed", color = "black") +
+  geom_label_repel(data = tf_subset_up, box.padding = 0.5, max.overlaps = 10, fill = "white",) + 
+  geom_point(data=tf_subset_up, aes(x=fold.enrichment,y=-log10(p.adjust)),pch=21, color = "black") +
+  scale_color_manual(values = c("#d95f02", "#1b9e77", "#7570b3"))
+
+enriched_motif_plot_down <- ggplot(data=down_join_df, 
+                                 aes(x=-fold.enrichment, 
+                                     y=-log10(p.adjust), 
+                                     label=motif.name, color = sample)) +
+  theme_bw() +
+  geom_point(aes(color = sample), alpha = 0.1) + 
+  geom_point(data=tf_subset_down, aes(x=-fold.enrichment,y=-log10(p.adjust))) + 
+  geom_hline(yintercept=-log10(0.05),linetype="dashed", color = "black") + 
+  geom_vline(xintercept=-1,linetype="dashed", color = "black") +
+  geom_label_repel(data = tf_subset_down, box.padding = 0.5, max.overlaps = 10, fill = "white") + 
+  geom_point(data=tf_subset_down, aes(x=-fold.enrichment,y=-log10(p.adjust)),pch=21, color = "black") +
+  scale_color_manual(values = c("#d95f02", "#1b9e77", "#7570b3"))
+
+pdf(file = "combined_motif_plots.pdf", width = 10, height = 5.2)
+ggarrange(enriched_motif_plot_down + ggtitle(label = "INACCESSIBLE in TEST vs CONTROL"),
+enriched_motif_plot_up + ggtitle(label = "ACCESSIBLE in TEST vs CONTROL"), common.legend = T)
+dev.off()
+```
+
+# plot only motifs of interest
+```{r}
+enriched_motif_plot_up<- ggplot(data=up_join_df, 
+                                 aes(x=fold.enrichment, 
+                                     y=-log10(p.adjust), 
+                                     label=motif.name, color = sample)) +
+  theme_bw() +
+  geom_point(data=tf_subset_up, aes(x=fold.enrichment,y=-log10(p.adjust))) + 
+  geom_hline(yintercept=-log10(0.05),linetype="dashed", color = "black") + 
+  geom_vline(xintercept=1,linetype="dashed", color = "black") +
+  geom_label_repel(data = tf_subset_up, box.padding = 0.5, max.overlaps = 10, fill = "white",) + 
+  geom_point(data=tf_subset_up, aes(x=fold.enrichment,y=-log10(p.adjust)),pch=21, color = "black") +
+  scale_color_manual(values = c("#d95f02", "#1b9e77", "#7570b3"))
+
+enriched_motif_plot_down <- ggplot(data=down_join_df, 
+                                 aes(x=-fold.enrichment, 
+                                     y=-log10(p.adjust), 
+                                     label=motif.name, color = sample)) +
+  theme_bw() +
+  geom_point(data=tf_subset_down, aes(x=-fold.enrichment,y=-log10(p.adjust))) + 
+  geom_hline(yintercept=-log10(0.05),linetype="dashed", color = "black") + 
+  geom_vline(xintercept=-1,linetype="dashed", color = "black") +
+  geom_label_repel(data = tf_subset_down, box.padding = 0.5, max.overlaps = 10, fill = "white") + 
+  geom_point(data=tf_subset_down, aes(x=-fold.enrichment,y=-log10(p.adjust)),pch=21, color = "black") +
+  scale_color_manual(values = c("#d95f02", "#1b9e77", "#7570b3"))
+
+pdf(file = "combined_motif_plots_interestTFonly.pdf", width = 10, height = 5.2)
+ggarrange(enriched_motif_plot_down + ggtitle(label = "INACCESSIBLE in TEST vs CONTROL"),
+enriched_motif_plot_up + ggtitle(label = "ACCESSIBLE in TEST vs CONTROL"), common.legend = T)
+dev.off()
+```
+
+
+
+```{r}
+MotifPlot <- function(moftif_name){
+  x <- getMatrixByName(name = moftif_name, x = JASPAR2022@db)
+  plot <- ggseqlogo(data = x@profileMatrix, method = 'bits', scales = none) + 
+    ggtitle(label = paste0(moftif_name, " (", x@ID, ")"))
+  return(plot)
+}
+  x <- getMatrixByName(name = "Crx", x = JASPAR2022@db)
+
+MotifPlot("Crx") 
+
+tf_list <- c("Crx", "OTX2", "RAX", "VSX2", "Arx")
+
+pdf(file = "motif_logos.pdf", width = 9, height = 6)
+lapply(tf_list, MotifPlot) %>% ggarrange(plotlist = .)
+dev.off()
+```
+
+
+
+```{r}
+DefaultAssay(multimodal_object) <- "chromvar"
+Idents(multimodal_object) <- "celltype"
+
+multimodal_object@assays$chromvar
+VlnPlot_scCustom(seurat_object = multimodal_object, features = "MA0712.2"
+                 , pt.size = 0, idents = c("Rod", "Cone"), plot_median = T, group.by = "donor")
+
+pdf(file = "vsx2_chromvar_umap.pdf", width = 10, height = 10)
+FeaturePlot_scCustom(seurat_object = multimodal_object, 
+                     features = "MA0726.1", reduction = "wnn.umap", split.by = "donor",
+                     num_columns = 2, aspect_ratio = 1)
+dev.off()
+
+pdf(file = "vsx2_chromvar_umap.pdf", width = 15, height = 3)
+FeaturePlot_scCustom(seurat_object = multimodal_object, 
+                     features = "MA0726.1", reduction = "wnn.umap", split.by = "donor",
+                     num_columns = 4, aspect_ratio = 1, pt.size = 0.1)
+dev.off()
+
+
+pdf(file = "crx_chromvar_umap.pdf", width = 15, height = 3)
+FeaturePlot_scCustom(seurat_object = multimodal_object, 
+                     features = "MA0467.2", reduction = "wnn.umap", split.by = "donor",
+                     num_columns = 4, aspect_ratio = 1, pt.size = 0.1)
+dev.off()
+
+
+
+pdf(file = "otx2_chromvar_umap.pdf", width = 15, height = 3)
+FeaturePlot_scCustom(seurat_object = multimodal_object, 
+                     features = "MA0712.2", reduction = "wnn.umap", split.by = "donor",
+                     num_columns = 4, aspect_ratio = 1, pt.size = 0.1)
+dev.off()
+```
+
+```{r}
+
+
+pdf(file = "test_feat.pdf", width = 10, height = 10)
+FeaturePlot( multimodal_object, features = c("MA0726.1", "rna_VSX2"), 
+             reduction = "wnn.umap", split.by = "donor", blend = T,max.cutoff = "q99",
+             blend.threshold = 0, cols = c("gray", "#009E73", "#0072B2"), 
+             pt.size = 0.01, order = T, coord.fixed = T, )
+dev.off()
+
+
+pdf(file = "test_feat_crx.pdf", width = 10, height = 10)
+FeaturePlot( multimodal_object, features = c("MA0467.2", "rna_CRX"), 
+             reduction = "wnn.umap", split.by = "donor", blend = T,max.cutoff = "q99",
+             blend.threshold = 0, cols = c("gray", "#009E73", "#0072B2"), 
+             pt.size = 0.01, order = T, coord.fixed = T, )
+dev.off()
+
+```
+
+
+```{r}
+pdf(file = "vsx2_chromvar_umap.pdf", width = 15, height = 3)
+FeaturePlot_scCustom(seurat_object = multimodal_object, 
+                     features = "MA0726.1", reduction = "wnn.umap", split.by = "donor",
+                     num_columns = 4, aspect_ratio = 1, pt.size = 0.1)
+dev.off()
+
+sub <- subset(multimodal_object, celltype %in% c("Rod", "Cone", "Bipolars"))
+
+FeatureScatter_scCustom(seurat_object = sub, 
+                        feature1 = "MA0726.1", feature2 = "rna_VSX2", 
+                        split_seurat = T, split.by = "donor", num_columns = 2)
+
+
+pdf(file = "crx_chromvar_umap.pdf", width = 15, height = 3)
+FeaturePlot_scCustom(seurat_object = multimodal_object, 
+                     features = "MA0467.2", reduction = "wnn.umap", split.by = "donor",
+                     num_columns = 4, aspect_ratio = 1, pt.size = 0.1)
+dev.off()
+
+
+
+
+pdf(file = "crx_chromvar_vln.pdf", width = 10, height = 3)
+VlnPlot_scCustom(seurat_object = multimodal_object, features = "MA0467.2"
+                 , pt.size = 0, idents = c("Rod", "Cone", "Bipolars"), plot_median = F, group.by = "celltype", split.by = "donor")
+dev.off()
+```
+
+## Boxplot of Crx Chromvar
+```{r}
+pdf(file = "crx_chromvar_vln.pdf", width = 10, height = 3)
+VlnPlot_scCustom(seurat_object = multimodal_object, features = "MA0467.2"
+                 , pt.size = 0, idents = c("Rod", "Cone", "Bipolars"), plot_median = F, group.by = "celltype", split.by = "donor")
+dev.off()
+```
+
+
+
+
+

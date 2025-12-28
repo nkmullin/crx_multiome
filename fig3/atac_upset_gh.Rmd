@@ -1,0 +1,228 @@
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(Signac)
+library(Seurat)
+library(patchwork)
+library(tidyverse)
+library(EnsDb.Hsapiens.v86)
+library(Matrix)
+library(SummarizedExperiment)
+library(ggpubr)
+library(cowplot)
+library(BiocParallel)
+library(JASPAR2022)
+library(TFBSTools)
+library(ggrepel)
+library(BSgenome.Hsapiens.UCSC.hg38)
+library(patchwork)
+library(scCustomize)
+library(ComplexHeatmap)
+library(ComplexUpset)
+library(tidyverse)
+library(eulerr)
+library(RColorBrewer)
+```
+
+load data (annotated multiome data without CHROMVAR or MOTIF assay yet.)
+```{r}
+load("~/LSS/IVR/nkmullin/experiments/multiome/crx_d240_organoid/seurat_downstream/nov2023_revised_code/macs2_peak_calling/multimodal_object_final_annotation_macs2_with_TSS.RData")
+
+DefaultAssay(multimodal_object) <- 'macs2_peaks'
+Idents(multimodal_object) <- "donor"
+```
+
+
+```{r}
+SigDARbbyDonor <- function(seurat_object, subset_donor, cluster_1, cluster_2) {
+  
+da_peaks <- FindMarkers(object = seurat_object, group.by = "celltype", 
+                        subset.ident = subset_donor,
+                        ident.1 = cluster_1,
+                        ident.2 = cluster_2,
+                        only.pos = FALSE,
+                        test.use = 'LR',
+                        latent.vars = 'nCount_macs2_peaks',
+                        logfc.threshold = 0.5,   min.pct = 0.1)
+
+  sig_da_peaks <- subset(da_peaks, p_val_adj < 0.05)
+  sig_da_peaks_feat <- ClosestFeatureJoiner(seurat_object = multimodal_object, dar_df = sig_da_peaks)
+  
+  return(sig_da_peaks_feat)
+}
+```
+
+```{r}
+ClosestFeatureJoiner <- function(seurat_object, dar_df) {
+  
+  feat_table <- ClosestFeature(multimodal_object, regions = rownames(dar_df))
+  dar_df$query_region <- rownames(dar_df)
+  
+  dar_df_w_features <- inner_join(dar_df, feat_table)
+  
+return(dar_df_w_features)
+}
+```
+
+
+```{r}
+multimodal_object$donor %>% table
+rod_prog_control_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "control", 
+                                      cluster_1 = "Rod", cluster_2 = "PR_Progentior")
+
+rod_prog_1802_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "18_02", 
+                                      cluster_1 = "Rod", cluster_2 = "PR_Progentior")
+
+rod_prog_19_01_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "19_01", 
+                                      cluster_1 = "Rod", cluster_2 = "PR_Progentior")
+
+rod_prog_19_01ko_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "19_01ko", 
+                                      cluster_1 = "Rod", cluster_2 = "PR_Progentior")
+
+
+gene_sets <- list(
+  "control" = rod_prog_control_sigdar$query_region,
+  "18_02" = rod_prog_1802_sigdar$query_region,
+  "19_01" = rod_prog_19_01_sigdar$query_region,
+  "19_01ko" = rod_prog_19_01ko_sigdar$query_region
+)
+
+fit <- euler(gene_sets)
+
+pdf("euler_rod.pdf", width = 6, height = 4)
+plot(
+  fit,
+  fills = list(fill = c("skyblue", "orange", "purple", "pink"), alpha = 0.6),
+  quantities = list(type = "counts", font = 2),
+  edges = list(col = "black"),
+  legend = TRUE
+)
+dev.off()
+```
+
+
+```{r}
+cone_prog_control_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "control", 
+                                      cluster_1 = "Cone", cluster_2 = "PR_Progentior")
+
+cone_prog_1802_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "18_02", 
+                                      cluster_1 = "Cone", cluster_2 = "PR_Progentior")
+
+cone_prog_19_01_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "19_01", 
+                                      cluster_1 = "Cone", cluster_2 = "PR_Progentior")
+
+cone_prog_19_01ko_sigdar<- SigDARbbyDonor(seurat_object = multimodal_object, 
+                                      subset_donor = "19_01ko", 
+                                      cluster_1 = "Cone", cluster_2 = "PR_Progentior")
+
+
+gene_sets <- list(
+  "control" = cone_prog_control_sigdar$query_region,
+  "18_02" = cone_prog_1802_sigdar$query_region,
+  "19_01" = cone_prog_19_01_sigdar$query_region,
+  "19_01ko" = cone_prog_19_01ko_sigdar$query_region
+)
+
+fit <- euler(gene_sets)
+
+pdf("euler_cone.pdf", width = 6, height = 4)
+plot(
+  fit,
+  fills = list(fill = c("skyblue", "orange", "purple", "pink"), alpha = 0.6),
+  quantities = list(type = "counts", font = 2),
+  edges = list(col = "black"),
+  legend = TRUE
+)
+dev.off()
+```
+
+```{r}
+gene_sets <- list(
+  "control_cone" = cone_prog_control_sigdar$query_region,
+  "18_02_cone" = cone_prog_1802_sigdar$query_region,
+  "19_01_cone" = cone_prog_19_01_sigdar$query_region,
+  "19_01ko_cone" = cone_prog_19_01ko_sigdar$query_region,
+  "control_rod" = rod_prog_control_sigdar$query_region,
+  "18_02_rod" = rod_prog_1802_sigdar$query_region,
+  "19_01_rod" = rod_prog_19_01_sigdar$query_region,
+  "19_01ko_rod" = rod_prog_19_01ko_sigdar$query_region
+)
+
+fit <- euler(gene_sets)
+
+pdf("euler_cone_rod.pdf", width = 6, height = 6)
+plot(
+  fit,
+  fills = list(fill = brewer.pal(n = 8, name = "Set1"), alpha=0.5),
+  legend=TRUE,
+  quantities = list(type = "counts", font = 2),
+  edges = list(col = "black"),
+  labels = list(font = 4)
+)
+dev.off()
+
+
+#####USPET PLOT #####
+
+# Example gene lists
+gene_sets <- c(
+  cone_prog_control_sigdar$query_region,
+  cone_prog_1802_sigdar$query_region,
+  cone_prog_19_01_sigdar$query_region,
+  cone_prog_19_01ko_sigdar$query_region,
+  rod_prog_control_sigdar$query_region,
+  rod_prog_1802_sigdar$query_region,
+  rod_prog_19_01_sigdar$query_region,
+  rod_prog_19_01ko_sigdar$query_region
+)
+# Create binary presence/absence table
+all_genes <- unique(gene_sets)
+
+df <- tibble(
+  gene = all_genes,
+  "control_cone" = gene %in% cone_prog_control_sigdar$query_region,
+  "18_02_cone" = gene %in% cone_prog_1802_sigdar$query_region,
+  "19_01_cone"  = gene %in% cone_prog_19_01_sigdar$query_region,
+  "19_01ko_cone" = gene %in% cone_prog_19_01ko_sigdar$query_region,
+  "control_rod" = gene %in% rod_prog_control_sigdar$query_region,
+  "18_02_rod" = gene %in% rod_prog_1802_sigdar$query_region,
+  "19_01_rod" = gene %in% rod_prog_19_01_sigdar$query_region,
+  "19_01ko_rod" = gene %in% rod_prog_19_01ko_sigdar$query_region
+)
+
+# Plot
+pdf(file = "all_comparison_prog_upset.pdf", width = 8, height = 5)
+upset(
+  df,
+  intersect = c(
+    "control_cone",
+    "18_02_cone",
+    "19_01_cone",
+    "19_01ko_cone",
+    "control_rod",
+    "18_02_rod",
+    "19_01_rod",
+    "19_01ko_rod"),
+  base_annotations = list(
+    'Intersection size' = intersection_size()
+    )) + theme(axis.ticks.length = unit(5, "pt"))
+dev.off()
+```
+
+```{r}
+sessionInfo()
+```
+
+
+
+
+
+
+
